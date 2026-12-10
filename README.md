@@ -105,3 +105,24 @@ enseash [exit:0] %
 - Le prompt est construit avec `snprintf`, dans un tampon de `MAX_PROMPT_SIZE` octets, puis affiché avec `write`. `snprintf` ne fait qu'écrire dans une chaîne, jamais sur la sortie, et la taille donnée empêche tout dépassement du tampon. Dans les formats, `%%` produit un `%`.
 - Avant la première commande, `status` vaut `NO_STATUS` : on affiche le prompt simple. Une ligne vide garde le statut de la dernière commande lancée, comme `$?` dans bash.
 - Si une commande n'existe pas, le fils se termine avec `EXIT_FAILURE`, donc le prompt affiche `[exit:1]`.
+
+## Question 5 — Temps d'exécution avec `clock_gettime`
+
+```
+$ ./enseash_q5
+Bienvenue dans le Shell ENSEA.
+Pour quitter, tapez 'exit'.
+enseash % true
+enseash [exit:0|1ms] % false
+enseash [exit:1|5ms] % cat
+                       (cat tué au bout d'environ 1,4 s : pkill -9 cat)
+enseash [sign:9|1372ms] % date
+Thu Dec 10 11:00:57 CET 2026
+enseash [exit:0|10ms] %
+```
+
+- `execute_command()` lit l'horloge juste avant le `fork` et juste après le `waitpid`. La différence est le temps passé par la commande, création du processus comprise. Elle est rendue en millisecondes, par un pointeur `elapsed_ms`.
+- `get_time()` appelle `clock_gettime(CLOCK_MONOTONIC, …)` et vérifie son retour. On utilise `CLOCK_MONOTONIC` et non `CLOCK_REALTIME` : l'horloge « murale » peut être modifiée pendant la mesure, à la main ou par NTP, alors que l'horloge monotone ne recule jamais. C'est la bonne horloge pour mesurer une durée.
+- `elapsed_milliseconds()` convertit l'écart entre deux `struct timespec` (`tv_sec` + `tv_nsec`) en millisecondes, avec les constantes `MS_PER_SECOND` et `NS_PER_MS`. Le calcul reste juste quand `tv_nsec` de fin est plus petit que celui de début : la partie en secondes compense.
+- Les formats du prompt deviennent `[exit:%d|%ldms]` et `[sign:%d|%ldms]`. Une ligne vide garde le statut et la durée de la dernière commande.
+- Remarque : une commande inexistante peut prendre plusieurs centaines de ms sous WSL, car `execlp` essaie chaque dossier du `PATH`, qui contient ici beaucoup de dossiers Windows (`/mnt/c/...`) lents à parcourir.
