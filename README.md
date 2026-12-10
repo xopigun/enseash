@@ -126,3 +126,30 @@ enseash [exit:0|10ms] %
 - `elapsed_milliseconds()` convertit l'écart entre deux `struct timespec` (`tv_sec` + `tv_nsec`) en millisecondes, avec les constantes `MS_PER_SECOND` et `NS_PER_MS`. Le calcul reste juste quand `tv_nsec` de fin est plus petit que celui de début : la partie en secondes compense.
 - Les formats du prompt deviennent `[exit:%d|%ldms]` et `[sign:%d|%ldms]`. Une ligne vide garde le statut et la durée de la dernière commande.
 - Remarque : une commande inexistante peut prendre plusieurs centaines de ms sous WSL, car `execlp` essaie chaque dossier du `PATH`, qui contient ici beaucoup de dossiers Windows (`/mnt/c/...`) lents à parcourir.
+
+## Question 6 — Commandes avec arguments
+
+```
+$ ./enseash_q6
+Bienvenue dans le Shell ENSEA.
+Pour quitter, tapez 'exit'.
+enseash % hostname -i
+127.0.1.1
+enseash [exit:0|8ms] % ls -l Makefile
+-rwxrwxrwx 1 hugom hugom 210 Dec 10 09:01 Makefile
+enseash [exit:0|39ms] %    echo   plusieurs    espaces
+plusieurs espaces
+enseash [exit:0|5ms] % ls fichier_absent
+ls: cannot access 'fichier_absent': No such file or directory
+enseash [exit:2|9ms] % exit
+Bye bye...
+```
+
+- `split_command()` découpe la ligne en mots avec `strtok`, sur place : chaque séparateur (`ARGUMENT_SEPARATORS`, espace ou tabulation) est remplacé par `'\0'`, et `argv[i]` pointe sur le début du mot `i` dans le tampon `command`. Aucune copie n'est faite. Plusieurs espaces à la suite comptent comme un seul séparateur, et les espaces en début ou en fin de ligne sont ignorés.
+- `argv` se termine par un pointeur `NULL`, comme l'exige `execvp`. Le tableau a donc `MAX_ARGUMENTS + 1` cases. Au-delà de `MAX_ARGUMENTS` mots, la commande n'est pas lancée et le shell affiche `enseash: too many arguments` sur la sortie d'erreur.
+- On passe de `execlp` à `execvp` : `l` (*list*) attend des arguments écrits un par un dans le code, alors que `v` (*vector*) accepte un tableau dont la taille n'est connue qu'à l'exécution. Le `p` garde la recherche dans le `PATH`.
+- `exit` est maintenant reconnu sur `argv[0]` : `   exit   ` ou `exit 3` font aussi quitter le shell.
+- Une ligne vide ou faite uniquement d'espaces (0 mot) redonne le prompt sans rien lancer.
+- `'\r'` fait aussi partie des séparateurs : une commande collée avec des fins de ligne Windows (`\r\n`) fonctionne.
+- Le code de retour de la commande remonte bien dans le prompt : `ls` sur un fichier absent renvoie 2, d'où `[exit:2|…]`.
+- Remarque : l'exemple du sujet `fortune -s osfortune` répond `No fortunes found` sur Ubuntu, parce que la base `osfortune` n'y est pas installée. Les arguments sont bien transmis : c'est `fortune` lui-même qui répond. `fortune -s` fonctionne.
