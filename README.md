@@ -153,3 +153,28 @@ Bye bye...
 - `'\r'` fait aussi partie des séparateurs : une commande collée avec des fins de ligne Windows (`\r\n`) fonctionne.
 - Le code de retour de la commande remonte bien dans le prompt : `ls` sur un fichier absent renvoie 2, d'où `[exit:2|…]`.
 - Remarque : l'exemple du sujet `fortune -s osfortune` répond `No fortunes found` sur Ubuntu, parce que la base `osfortune` n'y est pas installée. Les arguments sont bien transmis : c'est `fortune` lui-même qui répond. `fortune -s` fonctionne.
+
+## Question 7 — Redirections vers stdin et stdout avec `<` et `>`
+
+```
+$ ./enseash_q7
+Bienvenue dans le Shell ENSEA.
+Pour quitter, tapez 'exit'.
+enseash % ls > filelist.txt
+enseash [exit:0|7ms] % wc -l < filelist.txt
+5
+enseash [exit:0|7ms] % sort -r < filelist.txt > sorted.txt
+enseash [exit:0|17ms] % cat < absent
+absent: No such file or directory
+enseash [exit:1|0ms] % ls >
+enseash: syntax error in redirection
+enseash [exit:1|0ms] %
+```
+
+- `extract_redirections()` parcourt `argv`, range les noms de fichiers dans une `struct redirections` et retire de `argv` les symboles `<`, `>` et ces noms. Sans cela, `ls > filelist.txt` donnerait `>` et `filelist.txt` comme arguments à `ls`.
+- `redirect()` ouvre le fichier avec `open`, puis `dup2(fd, STDIN_FILENO)` ou `dup2(fd, STDOUT_FILENO)` fait pointer l'entrée ou la sortie standard vers ce fichier. Le descripteur d'origine, devenu inutile, est fermé.
+- Les redirections sont faites **dans le fils, entre `fork` et `execvp`**. Le shell garde ainsi son clavier et son écran, et les descripteurs restent ouverts après `execvp` : la commande écrit sur sa sortie standard sans savoir que c'est un fichier.
+- Le fichier de sortie est ouvert avec `O_WRONLY | O_CREAT | O_TRUNC` : il est créé s'il n'existe pas, vidé sinon. Ses droits sont `rw-r--r--`.
+- Si le fichier ne peut pas être ouvert, le fils affiche l'erreur et se termine avec `EXIT_FAILURE` : la commande n'est pas lancée.
+- S'il manque le nom du fichier ou la commande, le shell affiche une erreur de syntaxe et ne lance rien.
+- Limites : `<` et `>` doivent être entourés d'espaces (`ls>fichier` n'est pas reconnu). Si une même redirection apparaît deux fois, seule la dernière compte.
