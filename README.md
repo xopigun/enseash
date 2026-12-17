@@ -178,3 +178,30 @@ enseash [exit:1|0ms] %
 - Si le fichier ne peut pas être ouvert, le fils affiche l'erreur et se termine avec `EXIT_FAILURE` : la commande n'est pas lancée.
 - S'il manque le nom du fichier ou la commande, le shell affiche une erreur de syntaxe et ne lance rien.
 - Limites : `<` et `>` doivent être entourés d'espaces (`ls>fichier` n'est pas reconnu). Si une même redirection apparaît deux fois, seule la dernière compte.
+
+## Question 8 — Redirection de type pipe avec `|`
+
+```
+$ ./enseash_q8
+Bienvenue dans le Shell ENSEA.
+Pour quitter, tapez 'exit'.
+enseash % ls | wc -l
+4
+enseash [exit:0|8ms] % ls | sort -r | head -n 2
+cmds
+c
+enseash [exit:0|18ms] % sleep 1 | sleep 1
+enseash [exit:0|1005ms] % true | false
+enseash [exit:1|4ms] % ls |
+enseash: syntax error
+enseash [exit:1|4ms] %
+```
+
+- `split_pipeline()` remplace chaque `|` par `NULL` dans le tableau de mots. Chaque commande a ainsi son propre `argv` terminé par `NULL`, sans copie. Les redirections `<` et `>` sont ensuite extraites pour chaque commande.
+- `start_pipeline()` crée un tube avec `pipe` entre deux commandes voisines, et un fils par commande. Le nombre de commandes n'est pas limité à deux.
+- `start_command()` branche les tubes dans le fils avec `dup2`, avant `execvp` : la sortie standard d'une commande va dans le tube, et l'entrée standard de la suivante vient de ce tube.
+- **Les commandes tournent en même temps** : on les lance toutes, puis on les attend toutes. `sleep 1 | sleep 1` dure donc 1 s et non 2 s. Attendre la première avant de lancer la suivante bloquerait dès que le tube est plein.
+- **Les extrémités inutiles des tubes sont fermées** dans le père et dans les fils. Une commande comme `wc` ne voit la fin de son entrée que lorsque toutes les copies de l'extrémité d'écriture sont fermées : si le shell en gardait une, `wc` attendrait indéfiniment.
+- Le prompt affiche le statut de la **dernière** commande, comme bash, et la durée de l'ensemble.
+- Les redirections se combinent avec les tubes : `cat < a.txt | sort > b.txt`. Elles sont appliquées après les tubes, donc elles sont prioritaires.
+- Limite : comme pour `<` et `>`, il faut des espaces autour de `|`.
